@@ -1,0 +1,38 @@
+# Copyright (c) Microsoft Corporation. All rights reserved.
+# Licensed under the MIT License.
+
+parameters:
+- name: deployment_name
+  type: string
+- name: deployment_file
+  type: string
+- name: enable_monitoring
+  type: string
+  default: 'false'
+
+steps:
+  - task: AzureCLI@2
+    displayName: Create deployment
+    continueOnError: true
+    inputs: 
+      azureSubscription: $(ado_service_connection_rg) #needs to have access at the RG level 
+      scriptType: bash
+      scriptLocation: inlineScript
+      inlineScript: |
+        az configure --defaults group=$(resource_group) workspace=$(aml_workspace)
+        set -e
+        set -o xtrace
+        # Idempotent: create, update, or recreate a deployment left in a failed state
+        state=$(az ml $(endpoint_type)-deployment show --name ${{ parameters.deployment_name }} --endpoint $(endpoint_name) --query provisioning_state -o tsv 2>/dev/null || true)
+        echo "Current deployment state: ${state:-none}"
+        if [[ "$state" == "Failed" ]]; then
+          az ml $(endpoint_type)-deployment delete --name ${{ parameters.deployment_name }} --endpoint $(endpoint_name) --yes
+          state=""
+        fi
+        if [[ -z "$state" ]]; then
+          az ml $(endpoint_type)-deployment create --name ${{ parameters.deployment_name }} --endpoint $(endpoint_name) \
+            -f ${{ parameters.deployment_file }}
+        else
+          az ml $(endpoint_type)-deployment update --name ${{ parameters.deployment_name }} --endpoint $(endpoint_name) \
+            -f ${{ parameters.deployment_file }}
+        fi
